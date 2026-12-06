@@ -60,7 +60,7 @@ export const getBudget = async (
     if (previousBudget) {
       for (const item of previousBudget.items) {
         const value = item.category?.value;
-        if (value) previousBudgetAmountMap[value] = item.amount;
+        if (value) previousBudgetAmountMap[value] = item.amount ?? 0;
       }
     }
 

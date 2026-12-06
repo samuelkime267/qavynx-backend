@@ -1,6 +1,8 @@
 import Transaction from "@/models/transaction.model";
 import { UserDocument } from "@/models/user.model";
 import { CustomError } from "@/types";
+import { incrementBalanceMinor } from "@/utils/balance";
+import { toMinorUnits } from "@/utils/money";
 import { NextFunction, Request, Response } from "express";
 import mongoose from "mongoose";
 
@@ -11,6 +13,7 @@ export const deleteTransaction = async (
 ) => {
   const session = await mongoose.startSession();
   try {
+    session.startTransaction();
     const user = req.user as UserDocument;
     const { id } = req.params;
 
@@ -19,14 +22,13 @@ export const deleteTransaction = async (
       error.statusCode = 400;
       throw error;
     }
+
     const deletedTransaction = await Transaction.findOneAndDelete(
       {
         _id: id,
         user: user._id,
       },
-      {
-        session,
-      },
+      { session },
     );
 
     if (!deletedTransaction) {
@@ -35,13 +37,13 @@ export const deleteTransaction = async (
       throw error;
     }
 
-    if (deletedTransaction.type === "Income") {
-      user.balance -= deletedTransaction.amount;
-    }
-    if (deletedTransaction.type === "Expense") {
-      user.balance += deletedTransaction.amount;
-    }
-    await user.save({ session });
+    const amountMinor = toMinorUnits(deletedTransaction.amount as number);
+    const signedAmount =
+      deletedTransaction.type === "Income" ? amountMinor : -amountMinor;
+
+    await incrementBalanceMinor(user._id, -signedAmount, session);
+
+    await session.commitTransaction();
 
     res.status(200).json({
       message: "Transaction deleted successfully",

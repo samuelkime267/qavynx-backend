@@ -3,6 +3,8 @@ import Transaction from "@/models/transaction.model";
 import { UserDocument } from "@/models/user.model";
 import { CreateTransactionSchemaType } from "@/schemas/transaction";
 import { CustomError } from "@/types";
+import { incrementBalanceMinor } from "@/utils/balance";
+import { toMinorUnits } from "@/utils/money";
 import { NextFunction, Request, Response } from "express";
 import mongoose from "mongoose";
 
@@ -21,7 +23,7 @@ export const createTransaction = async (
     const categoryExists = await Category.findOne({
       value: category,
       isIncome: type === "Income",
-    });
+    }).session(session);
 
     if (!categoryExists) {
       const error = new Error("Category not found") as CustomError;
@@ -34,11 +36,14 @@ export const createTransaction = async (
         ? breakdowns.reduce((sum, item) => sum + item.amount, 0)
         : amount;
 
-    const isIncome = type === "Income";
-    if (isIncome) user.balance += finalAmount;
-    if (!isIncome) user.balance -= finalAmount;
+    const signedMinorAmount =
+      type === "Income" ? toMinorUnits(finalAmount) : -toMinorUnits(finalAmount);
 
-    await user.save({ session });
+    await incrementBalanceMinor(
+      user._id,
+      signedMinorAmount,
+      session,
+    );
 
     const transaction = await Transaction.create(
       [

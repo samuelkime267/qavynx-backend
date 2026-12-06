@@ -1,6 +1,7 @@
 import Category from "@/models/category.model";
 import Transaction from "@/models/transaction.model";
 import { CustomError } from "@/types";
+import { toMajorUnits } from "@/utils/money";
 
 export type BudgetItemType = "FIXED" | "FLEXIBLE" | "GOAL";
 
@@ -81,7 +82,9 @@ export const getSpentMap = async (
   ]);
 
   const spentMap: Record<string, number> = {};
-  for (const row of rows) spentMap[row._id] = row.total;
+  for (const row of rows) {
+    spentMap[row._id] = (toMajorUnits(row.total) as number) || 0;
+  }
   return spentMap;
 };
 

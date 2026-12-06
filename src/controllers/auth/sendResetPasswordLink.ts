@@ -16,18 +16,13 @@ export const sendResetPasswordLink = async (
     const { email } = req.body as ResetPasswordSchemaType;
     const user = await User.findOne({ email });
 
-    if (!user) {
-      const error = new Error() as CustomError;
-      error.message = "User not found";
-      error.statusCode = 404;
-      throw error;
-    }
-
-    if (user.authProvider !== "local") {
-      const error = new Error() as CustomError;
-      error.message = `Password reset is not available for ${user.authProvider} accounts.`;
-      error.statusCode = 400;
-      throw error;
+    // Do not reveal whether an account exists. Unknown emails and
+    // provider-managed accounts get the same success response.
+    if (!user || user.authProvider !== "local") {
+      return res.status(200).json({
+        message: "If an account exists, a password reset link has been sent.",
+        success: true,
+      });
     }
 
     const { otpLastSentAt } = user;

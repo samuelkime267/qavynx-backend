@@ -8,3 +8,4 @@ export * from "./sendVerificationEmail";
 export * from "./verifyEmail";
 export * from "./sendResetPasswordLink";
 export * from "./resetPassword";
+export * from "./demoLogin";

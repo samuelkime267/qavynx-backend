@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { moneyField } from "@/utils/money";
 
 const budgetItem = new mongoose.Schema(
   {
@@ -20,11 +21,10 @@ const budgetItem = new mongoose.Schema(
         trim: true,
       },
     },
-    amount: {
-      type: Number,
+    amount: moneyField({
       required: true,
       min: 0,
-    },
+    }),
     type: {
       type: String,
       enum: ["FIXED", "FLEXIBLE", "GOAL"],
@@ -49,17 +49,20 @@ const budget = new mongoose.Schema(
       type: Date,
       required: true,
     },
-    income: {
-      type: Number,
+    income: moneyField({
       required: true,
       min: 0,
-    },
+    }),
     items: {
       type: [budgetItem],
       default: [],
     },
   },
-  { timestamps: true },
+  {
+    timestamps: true,
+    toJSON: { getters: true },
+    toObject: { getters: true },
+  },
 );
 
 budget.index({ user: 1, periodStart: 1 }, { unique: true });

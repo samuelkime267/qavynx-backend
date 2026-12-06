@@ -2,6 +2,12 @@ import Transaction from "@/models/transaction.model";
 import { UserDocument } from "@/models/user.model";
 import { CustomError } from "@/types";
 import { getDateRange } from "@/utils";
+import { toMinorUnits, toMajorUnits } from "@/utils/money";
+import {
+  calculatePercentageChange,
+  calculateSavingsRate,
+  calculateWeekendDifferencePercent,
+} from "@/utils/analytics";
 import { NextFunction, Request, Response } from "express";
 import { PipelineStage } from "mongoose";
 
@@ -15,15 +21,16 @@ const allowedDurations: Duration[] = [
   "all-time",
 ];
 
-const SMALL_PURCHASE_THRESHOLD = 5000;
+const SMALL_PURCHASE_THRESHOLD = toMinorUnits(5000);
 
 const sumTotals = (rows: any[]) => {
   let income = 0;
   let expense = 0;
 
   for (const row of rows) {
-    if (row._id === "Income") income = row.total;
-    if (row._id === "Expense") expense = row.total;
+    const total = (toMajorUnits(row.total) as number) || 0;
+    if (row._id === "Income") income = total;
+    if (row._id === "Expense") expense = total;
   }
 
   return { income, expense };
@@ -146,34 +153,32 @@ export const getAnalytics = async (
 
     const net = income - expense;
 
-    const savingsRate = income > 0 ? (net / income) * 100 : 0;
+    const savingsRate = calculateSavingsRate(income, expense);
 
     const spendingBreakdown = currentCategories.map((category) => ({
       name: category._id,
-      amount: category.amount,
+      amount: (toMajorUnits(category.amount) as number) || 0,
     }));
 
     const previousCategoryMap = new Map(
-      previousCategories.map((category) => [category._id, category.amount]),
+      previousCategories.map((category) => [
+        category._id,
+        (toMajorUnits(category.amount) as number) || 0,
+      ]),
     );
 
     const spendingTrends = currentCategories.map((category) => {
+      const amount = (toMajorUnits(category.amount) as number) || 0;
       const previousAmount = previousCategoryMap.get(category._id) || 0;
 
-      let percentageChange: number | null = null;
-
-      if (previousAmount > 0) {
-        percentageChange = Number(
-          (
-            ((category.amount - previousAmount) / previousAmount) *
-            100
-          ).toFixed(1),
-        );
-      }
+      const percentageChange = calculatePercentageChange(
+        amount,
+        previousAmount,
+      );
 
       return {
         name: category._id,
-        amount: category.amount,
+        amount,
         previousAmount,
         percentageChange,
       };
@@ -225,7 +230,7 @@ export const getAnalytics = async (
 
     const smallPurchases = {
       count: smallPurchaseResult[0]?.count || 0,
-      total: smallPurchaseResult[0]?.total || 0,
+      total: (toMajorUnits(smallPurchaseResult[0]?.total) as number) || 0,
     };
 
     const weekendResult = await Transaction.aggregate([
@@ -265,24 +270,19 @@ export const getAnalytics = async (
     let weekdayTotal = 0;
 
     for (const row of weekendResult) {
+      const total = (toMajorUnits(row.total) as number) || 0;
       // $dayOfWeek => 1 (Sun) ... 7 (Sat)
-      if (row._id === 1 || row._id === 7) weekendTotal += row.total;
-      else weekdayTotal += row.total;
+      if (row._id === 1 || row._id === 7) weekendTotal += total;
+      else weekdayTotal += total;
     }
 
     const weekendAverage = weekendDays > 0 ? weekendTotal / weekendDays : 0;
     const weekdayAverage = weekdayDays > 0 ? weekdayTotal / weekdayDays : 0;
 
-    let weekendDifferencePercent: number | null = null;
-
-    if (weekdayAverage > 0) {
-      weekendDifferencePercent = Number(
-        (
-          ((weekendAverage - weekdayAverage) / weekdayAverage) *
-          100
-        ).toFixed(1),
-      );
-    }
+    const weekendDifferencePercent = calculateWeekendDifferencePercent(
+      weekendAverage,
+      weekdayAverage,
+    );
 
     // =========================================
     // WHERE DID YOUR MONEY GO
@@ -304,13 +304,11 @@ export const getAnalytics = async (
     let review: string;
 
     if (previousStartDate) {
-      const previousRate =
-        prev.income > 0 ? ((prev.income - prev.expense) / prev.income) * 100 : 0;
+      const previousRate = calculateSavingsRate(prev.income, prev.expense);
 
       const rateDelta = savingsRate - previousRate;
 
-      const expenseDelta =
-        prev.expense > 0 ? ((expense - prev.expense) / prev.expense) * 100 : null;
+      const expenseDelta = calculatePercentageChange(expense, prev.expense);
 
       if (expenseDelta !== null && expenseDelta < 0) {
         review = `Your spending dropped by ${Math.abs(expenseDelta).toFixed(

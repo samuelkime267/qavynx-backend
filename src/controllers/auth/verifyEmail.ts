@@ -2,6 +2,14 @@ import { UserDocument } from "@/models/user.model";
 import { NextFunction, Request, Response } from "express";
 import crypto from "crypto";
 import { CustomError } from "@/types";
+import { hashKey } from "@/lib/encryption";
+
+const safeEqual = (left: string, right: string) => {
+  const leftBuffer = Buffer.from(left);
+  const rightBuffer = Buffer.from(right);
+  if (leftBuffer.length !== rightBuffer.length) return false;
+  return crypto.timingSafeEqual(leftBuffer, rightBuffer);
+};
 
 export const verifyEmail = async (
   req: Request,
@@ -19,23 +27,35 @@ export const verifyEmail = async (
       throw error;
     }
 
-    if (typeof token !== "string") {
-      return res.status(400).json({
-        message: "Invalid token format",
-        success: false,
-      });
+    if (typeof token !== "string" || !token) {
+      const error = new Error() as CustomError;
+      error.message = "Invalid token format";
+      error.statusCode = 400;
+      throw error;
     }
 
-    const hashedOtp = crypto.createHash("sha256").update(token).digest("hex");
-    if (user.emailVerificationToken !== hashedOtp) {
-      return res.status(400).json({
-        message: "Invalid or expired token",
-        success: false,
-      });
+    const hashedOtp = hashKey(token);
+    const isExpired =
+      !user.emailVerificationTokenExpiryDate ||
+      user.emailVerificationTokenExpiryDate.getTime() < Date.now();
+    const isMatch =
+      Boolean(user.emailVerificationToken) &&
+      safeEqual(user.emailVerificationToken as string, hashedOtp);
+
+    if (isExpired || !isMatch) {
+      user.otpAttempts = (user.otpAttempts || 0) + 1;
+      await user.save();
+
+      const error = new Error() as CustomError;
+      error.message = "Invalid or expired token";
+      error.statusCode = 400;
+      throw error;
     }
+
     user.isEmailVerified = true;
-    user.emailVerificationToken = undefined;
-    user.otpLastSentAt = undefined;
+    user.emailVerificationToken = null;
+    user.emailVerificationTokenExpiryDate = null;
+    user.otpLastSentAt = null;
     user.otpAttempts = 0;
 
     await user.save();

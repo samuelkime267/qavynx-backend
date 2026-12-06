@@ -2,6 +2,7 @@ import Transaction from "@/models/transaction.model";
 import { UserDocument } from "@/models/user.model";
 import { CustomError } from "@/types";
 import { NextFunction, Request, Response } from "express";
+import { toMajorUnits } from "@/utils/money";
 
 type Duration = "week" | "year";
 
@@ -126,12 +127,14 @@ export const getCashflow = async (
         index = transaction._id.bucket - 1;
       }
 
+      const total = (toMajorUnits(transaction.total) as number) || 0;
+
       if (type === "Income") {
-        income[index] = transaction.total;
+        income[index] = total;
       }
 
       if (type === "Expense") {
-        expense[index] = transaction.total;
+        expense[index] = total;
       }
     }
 

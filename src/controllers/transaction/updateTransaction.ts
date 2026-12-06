@@ -3,6 +3,8 @@ import Transaction from "@/models/transaction.model";
 import { UserDocument } from "@/models/user.model";
 import { CreateTransactionSchemaType } from "@/schemas/transaction";
 import { CustomError } from "@/types";
+import { incrementBalanceMinor } from "@/utils/balance";
+import { toMinorUnits } from "@/utils/money";
 import { NextFunction, Request, Response } from "express";
 import mongoose from "mongoose";
 
@@ -21,7 +23,7 @@ export const updateTransaction = async (
     const previousTransaction = await Transaction.findOne({
       _id: req.params.id,
       user: user._id,
-    });
+    }).session(session);
 
     if (!previousTransaction) {
       const error = new Error("Transaction not found") as CustomError;
@@ -29,10 +31,20 @@ export const updateTransaction = async (
       throw error;
     }
 
+    // Changing the type would invert the effect on the balance and make the
+    // ledger inconsistent. Force the client to delete and recreate instead.
+    if (previousTransaction.type !== type) {
+      const error = new Error(
+        "Transaction type cannot be changed. Delete and recreate the transaction instead.",
+      ) as CustomError;
+      error.statusCode = 400;
+      throw error;
+    }
+
     const categoryExists = await Category.findOne({
       value: category,
-      isIncome: type === "Income",
-    });
+      isIncome: previousTransaction.type === "Income",
+    }).session(session);
 
     if (!categoryExists) {
       const error = new Error("Category not found") as CustomError;
@@ -45,17 +57,20 @@ export const updateTransaction = async (
         ? breakdowns.reduce((sum, item) => sum + item.amount, 0)
         : amount;
 
-    if (previousTransaction.type === "Income") {
-      user.balance -= previousTransaction.amount;
-      user.balance += finalAmount;
-    }
-    if (previousTransaction.type === "Expense") {
-      user.balance += previousTransaction.amount;
-      user.balance -= finalAmount;
-    }
-    await user.save({ session });
+    const previousMinor = toMinorUnits(previousTransaction.amount as number);
+    const finalMinor = toMinorUnits(finalAmount);
+    const previousSigned =
+      previousTransaction.type === "Income" ? previousMinor : -previousMinor;
+    const finalSigned =
+      previousTransaction.type === "Income" ? finalMinor : -finalMinor;
 
-    const updatedIncome = await Transaction.findOneAndUpdate(
+    await incrementBalanceMinor(
+      user._id,
+      finalSigned - previousSigned,
+      session,
+    );
+
+    const updatedTransaction = await Transaction.findOneAndUpdate(
       {
         _id: req.params.id,
         user: user._id,
@@ -71,7 +86,6 @@ export const updateTransaction = async (
           },
           description,
           breakdowns,
-          type,
           updatedAt: new Date(),
         },
       },
@@ -82,19 +96,21 @@ export const updateTransaction = async (
       },
     );
 
-    if (!updatedIncome) {
+    if (!updatedTransaction) {
       const error = new Error("Transaction not found") as CustomError;
       error.statusCode = 404;
       throw error;
     }
+
     await session.commitTransaction();
 
     res.status(200).json({
       message: "Transaction updated successfully",
       success: true,
-      data: updatedIncome,
+      data: updatedTransaction,
     });
   } catch (error) {
+    await session.abortTransaction();
     next(error);
   } finally {
     await session.endSession();

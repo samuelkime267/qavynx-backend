@@ -3,6 +3,7 @@ import { LoginSchemaType } from "@/schemas/auth";
 import User from "@/models/user.model";
 import { CustomError } from "@/types";
 import { generateJwtToken } from "@/utils";
+import { toPublicUser } from "@/utils/publicUser";
 import bcrypt from "bcryptjs";
 import { IS_PROD } from "@/config/env";
 
@@ -52,7 +53,10 @@ export const login = async (
       .json({
         message: "User logged in successfully",
         success: true,
-        data: { user: existingUser, token },
+        data: {
+          user: toPublicUser(existingUser),
+          token: { accessToken: token.accessToken },
+        },
       });
   } catch (error) {
     next(error);

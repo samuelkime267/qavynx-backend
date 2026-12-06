@@ -2,6 +2,7 @@ import Transaction from "@/models/transaction.model";
 import { UserDocument } from "@/models/user.model";
 import { CustomError } from "@/types";
 import { getDateRange } from "@/utils";
+import { toMajorUnits } from "@/utils/money";
 import { NextFunction, Request, Response } from "express";
 
 export const getTotal = async (
@@ -61,7 +62,7 @@ export const getTotal = async (
     };
     const previousExpenseMatch: any = {
       user: user._id,
-      type: "Income",
+      type: "Expense",
     };
 
     if (currentStartDate && previousStartDate) {
@@ -138,8 +139,10 @@ export const getTotal = async (
       ]),
     ]);
 
-    const currentExpense: number = currentExpenseResult[0]?.totalIncome || 0;
-    const previousExpense: number = previousExpenseResult[0]?.totalIncome || 0;
+    const currentExpense: number =
+      (toMajorUnits(currentExpenseResult[0]?.totalIncome) as number) || 0;
+    const previousExpense: number =
+      (toMajorUnits(previousExpenseResult[0]?.totalIncome) as number) || 0;
 
     let expensePercentageChange = 0;
 
@@ -148,8 +151,10 @@ export const getTotal = async (
         ((currentExpense - previousExpense) / previousExpense) * 100;
     }
 
-    const currentIncome: number = currentIncomeResult[0]?.totalIncome || 0;
-    const previousIncome: number = previousIncomeResult[0]?.totalIncome || 0;
+    const currentIncome: number =
+      (toMajorUnits(currentIncomeResult[0]?.totalIncome) as number) || 0;
+    const previousIncome: number =
+      (toMajorUnits(previousIncomeResult[0]?.totalIncome) as number) || 0;
 
     let incomePercentageChange = 0;
 

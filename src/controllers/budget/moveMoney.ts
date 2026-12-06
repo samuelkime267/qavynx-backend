@@ -35,7 +35,10 @@ export const moveMoney = async (
       throw error;
     }
 
-    if (fromItem.amount - amount < 0) {
+    const fromAmount = fromItem.amount ?? 0;
+    const toAmount = toItem.amount ?? 0;
+
+    if (fromAmount - amount < 0) {
       const error = new Error(
         "Not enough budget left in the source category",
       ) as CustomError;
@@ -43,8 +46,8 @@ export const moveMoney = async (
       throw error;
     }
 
-    fromItem.amount -= amount;
-    toItem.amount += amount;
+    fromItem.amount = fromAmount - amount;
+    toItem.amount = toAmount + amount;
     budget.markModified("items");
 
     await budget.save();

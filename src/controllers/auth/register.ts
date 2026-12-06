@@ -3,8 +3,8 @@ import { RegisterSchemaType } from "@/schemas/auth";
 import User from "@/models/user.model";
 import { CustomError } from "@/types";
 import { generateJwtToken } from "@/utils";
+import { toPublicUser } from "@/utils/publicUser";
 import bcrypt from "bcryptjs";
-import mongoose from "mongoose";
 import { IS_PROD } from "@/config/env";
 
 export const register = async (
@@ -12,8 +12,6 @@ export const register = async (
   res: Response,
   next: NextFunction,
 ) => {
-  const session = await mongoose.startSession();
-  session.startTransaction();
   try {
     const { email, name, username, password } = req.body as RegisterSchemaType;
     const existingUserEmail = await User.findOne({ email });
@@ -43,9 +41,6 @@ export const register = async (
 
     const token = generateJwtToken(user._id);
 
-    await session.commitTransaction();
-    session.endSession();
-
     res
       .cookie("refreshToken", token.refreshToken, {
         httpOnly: true,
@@ -58,11 +53,12 @@ export const register = async (
       .json({
         message: "User created successfully",
         success: true,
-        data: { user, token },
+        data: {
+          user: toPublicUser(user),
+          token: { accessToken: token.accessToken },
+        },
       });
   } catch (error) {
-    await session.abortTransaction();
-    session.endSession();
     next(error);
   }
 };

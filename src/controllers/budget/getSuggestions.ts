@@ -7,6 +7,7 @@ import {
   getPeriodRange,
   roundUpToNearest,
 } from "@/utils/budget";
+import { toMajorUnits } from "@/utils/money";
 import { NextFunction, Request, Response } from "express";
 
 export const getSuggestions = async (
@@ -94,12 +95,15 @@ export const getSuggestions = async (
     ]);
 
     const lastMonthMap: Record<string, number> = {};
-    for (const row of lastMonthRows) lastMonthMap[row._id] = row.total;
+    for (const row of lastMonthRows) {
+      lastMonthMap[row._id] = (toMajorUnits(row.total) as number) || 0;
+    }
 
     const categories = threeMonthRows
       .filter((row) => row.total > 0)
       .map((row) => {
-        const avg3Months = row.total / 3;
+        const total = (toMajorUnits(row.total) as number) || 0;
+        const avg3Months = total / 3;
 
         return {
           value: row._id.value,
@@ -126,7 +130,8 @@ export const getSuggestions = async (
       }
     }
 
-    const incomeTotal = incomeRows[0]?.total || 0;
+    const incomeTotal =
+      (toMajorUnits(incomeRows[0]?.total) as number) || 0;
     const incomeEstimate = roundUpToNearest(incomeTotal / 3, 1000);
     const historicalMonthlyAverage = categories.reduce(
       (sum, category) => sum + category.avg3Months,
